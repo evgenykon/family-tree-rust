@@ -27,6 +27,7 @@ struct RootView: View {
                 store.errorMessage = "Выбор файла не удался: \(error.localizedDescription)"
             }
         }
+        .macMinWindowSize()
         .alert(
             "Ошибка",
             isPresented: Binding(

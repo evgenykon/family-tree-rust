@@ -1,25 +1,27 @@
-//! Раскладка дерева: поколения по вертикали, персоны и супружеские пары по горизонтали.
+//! Раскладка дерева в стиле «tidy tree»: родители по центру над своими детьми,
+//! поколения по вертикали, супруги — одним блоком.
 //!
 //! Алгоритм детерминированный, без внешних зависимостей:
-//! 1. Поколение персоны = поколение родителей + 1; супруги всегда на одном поколении
-//!    (итеративная релаксация).
-//! 2. Супруги (связанные браком) объединяются в кластеры — внутри поколения
-//!    кластер ставится одним блоком, поэтому пары всегда стоят рядом и линия
-//!    брака не разрывается.
-//! 3. Кластеры одного поколения сортируются по «якорю» — средней позиции
-//!    родителей в предыдущем поколении (дети под родителями), затем по дате
-//!    рождения и id. Кластеры без родителей — в конце ряда.
-//! 4. Координаты — сетка с фиксированным размером карточки.
+//! 1. Поколение персоны = поколение родителей + 1; супруги всегда на одном
+//!    поколении (итеративная релаксация).
+//! 2. Супруги объединяются в «юнит» (union-find по бракам); внутри юнита
+//!    мужчина слева, женщина справа, значит линия брака всегда короткая.
+//! 3. У каждого юнита есть родительский юнит (семья отца, иначе матери — по
+//!    члену юнита, у которого известны родители). Получается лес деревьев.
+//! 4. Обход в глубину: листья занимают последовательные позиции, родительский
+//!    юнит ставится по центру между первым и последним ребёнком, но не левее
+//!    уже занятого места в своём поколении. Дерево получается компактным.
+//! 5. Координаты — сетка с фиксированным размером карточки.
 
 use crate::model::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const NODE_WIDTH: f64 = 196.0;
 pub const NODE_HEIGHT: f64 = 64.0;
 const GAP_X: f64 = 28.0;
 const GAP_Y: f64 = 104.0;
-/// Дополнительный зазор (в шагах) между кластерами, чтобы пары визуально выделялись.
-const CLUSTER_GAP: f64 = 0.35;
+/// Дополнительный зазор (в шагах) между юнитами, чтобы пары визуально выделялись.
+const CLUSTER_GAP: f64 = 0.0;
 
 fn find(parent: &mut HashMap<i64, i64>, x: i64) -> i64 {
     let p = *parent.get(&x).unwrap_or(&x);
@@ -35,9 +37,60 @@ fn union(parent: &mut HashMap<i64, i64>, a: i64, b: i64) {
     let ra = find(parent, a);
     let rb = find(parent, b);
     if ra != rb {
-        // меньший root — стабильный представитель
         let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
         parent.insert(hi, lo);
+    }
+}
+
+struct Placer<'a> {
+    members: &'a [Vec<i64>],
+    unit_gen: &'a [i32],
+    kids_of: &'a [Vec<usize>],
+    next_free: Vec<f64>,
+    x: Vec<f64>,
+    state: Vec<u8>, // 0 — не размещён, 1 — в процессе, 2 — готово
+}
+
+impl<'a> Placer<'a> {
+    fn place(&mut self, u: usize) {
+        if self.state[u] != 0 {
+            return;
+        }
+        self.state[u] = 1;
+        let g = self.unit_gen[u].max(0) as usize;
+        let width = self.members[u].len() as f64;
+
+        let kids: Vec<usize> = self.kids_of[u]
+            .iter()
+            .copied()
+            .filter(|&c| self.state[c] == 0)
+            .collect();
+
+        if kids.is_empty() {
+            let start = self.next_free[g];
+            self.x[u] = start;
+            self.next_free[g] = start + width + CLUSTER_GAP;
+        } else {
+            for &c in &kids {
+                self.place(c);
+            }
+            let first = kids
+                .iter()
+                .map(|&c| self.x[c])
+                .fold(f64::INFINITY, f64::min);
+            let last = kids
+                .iter()
+                .map(|&c| self.x[c] + self.members[c].len() as f64 - 1.0)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let center = (first + last) / 2.0;
+            let mut start = center - (width - 1.0) / 2.0;
+            if start < self.next_free[g] {
+                start = self.next_free[g];
+            }
+            self.x[u] = start;
+            self.next_free[g] = start + width + CLUSTER_GAP;
+        }
+        self.state[u] = 2;
     }
 }
 
@@ -48,7 +101,6 @@ pub fn build_layout(ds: &Dataset) -> Layout {
     for _ in 0..64 {
         let mut changed = false;
         for f in &ds.families {
-            // супруги на одном уровне
             if let (Some(h), Some(w)) = (f.husband, f.wife) {
                 let gh = *gen.get(&h).unwrap_or(&0);
                 let gw = *gen.get(&w).unwrap_or(&0);
@@ -62,7 +114,6 @@ pub fn build_layout(ds: &Dataset) -> Layout {
                     changed = true;
                 }
             }
-            // дети на поколение ниже родителей
             let parent_gen = f
                 .husband
                 .and_then(|h| gen.get(&h).copied())
@@ -79,7 +130,6 @@ pub fn build_layout(ds: &Dataset) -> Layout {
                 }
             }
         }
-        // связь «ребёнок → родитель» из полей персоны (на случай, если семья не собрана)
         for p in &ds.persons {
             let pg = [
                 p.father.and_then(|f| gen.get(&f).copied()),
@@ -104,17 +154,7 @@ pub fn build_layout(ds: &Dataset) -> Layout {
         }
     }
 
-    let max_gen = gen.values().copied().max().unwrap_or(0) as usize;
-
-    // Кластеры супругов (union-find по бракам).
-    let mut uf: HashMap<i64, i64> = ds.persons.iter().map(|p| (p.id, p.id)).collect();
-    for f in &ds.families {
-        if let (Some(h), Some(w)) = (f.husband, f.wife) {
-            if uf.contains_key(&h) && uf.contains_key(&w) {
-                union(&mut uf, h, w);
-            }
-        }
-    }
+    let max_gen = gen.values().copied().max().unwrap_or(0).max(0) as usize;
 
     let by_id: HashMap<i64, &Person> = ds.persons.iter().map(|p| (p.id, p)).collect();
     let birth_rank: HashMap<i64, i64> = ds
@@ -128,139 +168,183 @@ pub fn build_layout(ds: &Dataset) -> Layout {
         })
         .collect();
 
-    // Позиции в ряду (индексы).
-    let mut pos: HashMap<i64, f64> = HashMap::new();
-
-    for g in 0..=max_gen {
-        // Кластеры этого поколения.
-        let mut clusters: HashMap<i64, Vec<i64>> = HashMap::new();
-        for p in &ds.persons {
-            if gen.get(&p.id).copied().unwrap_or(0) as usize != g {
-                continue;
+    // --- Юниты (супружеские кластеры) --------------------------------------
+    let mut uf: HashMap<i64, i64> = ds.persons.iter().map(|p| (p.id, p.id)).collect();
+    for f in &ds.families {
+        if let (Some(h), Some(w)) = (f.husband, f.wife) {
+            if uf.contains_key(&h) && uf.contains_key(&w) {
+                union(&mut uf, h, w);
             }
-            let root = find(&mut uf, p.id);
-            clusters.entry(root).or_default().push(p.id);
         }
-
-        // Внутри кластера: мужчины, затем женщины, затем остальные; по дате рождения/id.
-        for members in clusters.values_mut() {
-            members.sort_by(|a, b| {
-                let sex_rank = |id: i64| match by_id.get(&id).map(|p| p.sex) {
-                    Some(Sex::M) => 0,
-                    Some(Sex::F) => 1,
-                    _ => 2,
-                };
-                sex_rank(*a)
-                    .cmp(&sex_rank(*b))
-                    .then(
-                        birth_rank
-                            .get(a)
-                            .copied()
-                            .unwrap_or(0)
-                            .cmp(&birth_rank.get(b).copied().unwrap_or(0)),
-                    )
-                    .then(a.cmp(b))
-            });
+    }
+    let mut roots: Vec<i64> = Vec::new();
+    let mut seen: HashSet<i64> = HashSet::new();
+    for p in &ds.persons {
+        let r = find(&mut uf, p.id);
+        if seen.insert(r) {
+            roots.push(r);
         }
+    }
+    roots.sort_unstable();
+    let unit_index: HashMap<i64, usize> = roots.iter().enumerate().map(|(i, r)| (*r, i)).collect();
+    let n_units = roots.len();
 
-        // Якорь кластера — средняя позиция родителей его членов (из прошлых рядов).
-        let anchor_of = |members: &Vec<i64>| -> Option<f64> {
-            let mut sum = 0.0;
-            let mut count = 0.0;
-            for id in members {
-                let p = match by_id.get(id) {
-                    Some(p) => p,
-                    None => continue,
-                };
-                let mut local = Vec::new();
-                if let Some(f) = p.father.and_then(|f| pos.get(&f).copied()) {
-                    local.push(f);
-                }
-                if let Some(m) = p.mother.and_then(|m| pos.get(&m).copied()) {
-                    local.push(m);
-                }
-                if !local.is_empty() {
-                    sum += local.iter().sum::<f64>() / local.len() as f64;
-                    count += 1.0;
-                }
-            }
-            if count > 0.0 {
-                Some(sum / count)
-            } else {
-                None
-            }
-        };
-
-        let mut list: Vec<(i64, Vec<i64>, Option<f64>)> = clusters
-            .into_iter()
-            .map(|(root, members)| {
-                let anchor = anchor_of(&members);
-                (root, members, anchor)
-            })
-            .collect();
-
-        let min_birth = |members: &Vec<i64>| -> i64 {
-            members
-                .iter()
-                .filter_map(|id| birth_rank.get(id).copied())
-                .min()
-                .unwrap_or(i64::MAX / 2)
-        };
-        let min_id = |members: &Vec<i64>| -> i64 { members.iter().copied().min().unwrap_or(0) };
-
-        // Сначала «якорные» кластеры по позиции родителей, затем корневые.
-        list.sort_by(|a, b| match (a.2, b.2) {
-            (Some(x), Some(y)) => x
-                .partial_cmp(&y)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(min_birth(&a.1).cmp(&min_birth(&b.1)))
-                .then(min_id(&a.1).cmp(&min_id(&b.1))),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => min_birth(&a.1)
-                .cmp(&min_birth(&b.1))
-                .then(min_id(&a.1).cmp(&min_id(&b.1))),
-        });
-
-        // Раскладка кластеров слева направо; стараемся центрировать под якорем.
-        let mut cursor = 0.0f64;
-        for (_, members, anchor) in list.iter() {
-            let n = members.len() as f64;
-            let start = match anchor {
-                Some(anchor) => (*anchor - (n - 1.0) / 2.0).max(cursor),
-                None => cursor,
+    let mut members: Vec<Vec<i64>> = vec![Vec::new(); n_units];
+    for p in &ds.persons {
+        let r = find(&mut uf, p.id);
+        members[unit_index[&r]].push(p.id);
+    }
+    // Внутри юнита: мужчина слева, затем женщина, затем остальные; по дате рождения/id.
+    for m in members.iter_mut() {
+        m.sort_by(|a, b| {
+            let sex_rank = |id: i64| match by_id.get(&id).map(|p| p.sex) {
+                Some(Sex::M) => 0,
+                Some(Sex::F) => 1,
+                _ => 2,
             };
-            // округляем до целых индексов, чтобы карточки не наезжали
-            let start_idx = start.round();
-            for (i, id) in members.iter().enumerate() {
-                pos.insert(*id, start_idx + i as f64);
+            sex_rank(*a)
+                .cmp(&sex_rank(*b))
+                .then(
+                    birth_rank
+                        .get(a)
+                        .copied()
+                        .unwrap_or(0)
+                        .cmp(&birth_rank.get(b).copied().unwrap_or(0)),
+                )
+                .then(a.cmp(b))
+        });
+    }
+    let mut person_unit: HashMap<i64, usize> = HashMap::new();
+    for (u, m) in members.iter().enumerate() {
+        for id in m {
+            person_unit.insert(*id, u);
+        }
+    }
+    let unit_gen: Vec<i32> = members
+        .iter()
+        .map(|m| {
+            m.iter()
+                .filter_map(|id| gen.get(id).copied())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+
+    // --- Иерархия юнитов ---------------------------------------------------
+    let mut parent_unit: Vec<Option<usize>> = vec![None; n_units];
+    for u in 0..n_units {
+        'members: for id in &members[u] {
+            let p = match by_id.get(id) {
+                Some(p) => p,
+                None => continue,
+            };
+            for cand in [p.father, p.mother].into_iter().flatten() {
+                if let Some(&pu) = person_unit.get(&cand) {
+                    if pu != u {
+                        parent_unit[u] = Some(pu);
+                        break 'members;
+                    }
+                }
             }
-            cursor = start_idx + (n - 1.0) + 1.0 + CLUSTER_GAP;
+        }
+    }
+    let mut kids_of: Vec<Vec<usize>> = vec![Vec::new(); n_units];
+    for (u, pu) in parent_unit.iter().enumerate() {
+        if let Some(p) = pu {
+            kids_of[*p].push(u);
+        }
+    }
+    let unit_key = |u: usize| -> (i64, i64) {
+        let b = members[u]
+            .iter()
+            .filter_map(|id| birth_rank.get(id).copied())
+            .min()
+            .unwrap_or(i64::MAX / 2);
+        let id = members[u].iter().copied().min().unwrap_or(0);
+        (b, id)
+    };
+    for kids in kids_of.iter_mut() {
+        kids.sort_by_key(|&u| unit_key(u));
+    }
+    let mut forest_roots: Vec<usize> = (0..n_units)
+        .filter(|u| parent_unit[*u].is_none())
+        .collect();
+    forest_roots.sort_by_key(|&u| unit_key(u));
+
+    // --- Размещение --------------------------------------------------------
+    let mut placer = Placer {
+        members: &members,
+        unit_gen: &unit_gen,
+        kids_of: &kids_of,
+        next_free: vec![0.0; max_gen + 1],
+        x: vec![0.0; n_units],
+        state: vec![0; n_units],
+    };
+    for &r in &forest_roots {
+        placer.place(r);
+    }
+    // на случай циклов в данных — размещаем всё, что осталось
+    for u in 0..n_units {
+        if placer.state[u] == 0 {
+            placer.place(u);
         }
     }
 
-    // Координаты.
+    // --- Персоны → координаты ----------------------------------------------
     let step_x = NODE_WIDTH + GAP_X;
     let step_y = NODE_HEIGHT + GAP_Y;
     let mut nodes = Vec::new();
     let mut max_right = 0.0f64;
-    for p in &ds.persons {
-        let g = gen.get(&p.id).copied().unwrap_or(0);
-        let idx = pos.get(&p.id).copied().unwrap_or(0.0);
-        let x = idx * step_x;
-        let y = g as f64 * step_y;
-        max_right = max_right.max(x + NODE_WIDTH);
-        nodes.push(LaidOutNode {
-            id: p.id,
-            x,
-            y,
-            generation: g,
-        });
+    for (u, m) in members.iter().enumerate() {
+        let g = unit_gen[u];
+        for (i, id) in m.iter().enumerate() {
+            let x = (placer.x[u] + i as f64) * step_x;
+            let y = g as f64 * step_y;
+            max_right = max_right.max(x + NODE_WIDTH);
+            nodes.push(LaidOutNode {
+                id: *id,
+                x,
+                y,
+                generation: g,
+            });
+        }
     }
     nodes.sort_by_key(|n| n.id);
 
     let height = max_gen as f64 * step_y + NODE_HEIGHT;
     let width = if nodes.is_empty() { 0.0 } else { max_right };
+
+    // Фокус — персона с наибольшим числом потомков (чтобы экран открывался на «стволе»).
+    let mut descendant_count: HashMap<i64, usize> = HashMap::new();
+    for p in &ds.persons {
+        // обход в ширину по детям
+        let mut stack: Vec<i64> = p.children.clone();
+        let mut visited: HashSet<i64> = HashSet::new();
+        let mut count = 0usize;
+        while let Some(cur) = stack.pop() {
+            if !visited.insert(cur) {
+                continue;
+            }
+            count += 1;
+            if let Some(cp) = by_id.get(&cur) {
+                for ch in &cp.children {
+                    stack.push(*ch);
+                }
+            }
+        }
+        descendant_count.insert(p.id, count);
+    }
+    let focus = ds
+        .persons
+        .iter()
+        .max_by(|a, b| {
+            let ca = descendant_count.get(&a.id).copied().unwrap_or(0);
+            let cb = descendant_count.get(&b.id).copied().unwrap_or(0);
+            ca.cmp(&cb).then(b.id.cmp(&a.id))
+        })
+        .map(|p| p.id)
+        .filter(|id| descendant_count.get(id).copied().unwrap_or(0) > 0)
+        .or_else(|| ds.persons.first().map(|p| p.id));
 
     Layout {
         node_width: NODE_WIDTH,
@@ -268,6 +352,7 @@ pub fn build_layout(ds: &Dataset) -> Layout {
         width,
         height,
         nodes,
+        focus,
     }
 }
 
@@ -352,8 +437,6 @@ mod tests {
 
     #[test]
     fn spouses_are_adjacent_and_children_under_parents() {
-        // 1+2 супруги с общими детьми, 5+6 — другая пара;
-        // у 3 (ребёнок пары 1+2) свой супруг 7, у которого нет родителей.
         let ds = dataset(
             vec![
                 p(1, None, None),
@@ -391,7 +474,7 @@ mod tests {
         let layout = build_layout(&ds);
         let n: HashMap<i64, &LaidOutNode> = layout.nodes.iter().map(|x| (x.id, x)).collect();
         let step = NODE_WIDTH + GAP_X;
-        // супруги 1 и 2 рядом (соседние индексы)
+        // супруги 1 и 2 рядом
         assert!((n[&1].x - n[&2].x).abs() <= step + 0.01);
         // супруги 7 и 3 рядом и на одном поколении
         assert_eq!(n[&7].generation, n[&3].generation);
@@ -400,5 +483,53 @@ mod tests {
         assert_eq!(n[&3].generation, 1);
         assert_eq!(n[&4].generation, 1);
         assert!(n[&3].y > n[&1].y);
+    }
+
+    #[test]
+    fn children_are_compact_between_siblings() {
+        // Родители 1+2; дети: 3 (в браке с 4), 5, 6.
+        // Все дети должны идти подряд без огромных разрывов, а родители — под ними.
+        let ds = dataset(
+            vec![
+                p(1, None, None),
+                p(2, None, None),
+                p(3, Some(1), Some(2)),
+                p(4, None, None),
+                p(5, Some(1), Some(2)),
+                p(6, Some(1), Some(2)),
+            ],
+            vec![
+                Family {
+                    id: 1,
+                    husband: Some(1),
+                    wife: Some(2),
+                    children: vec![3, 5, 6],
+                    marriage: None,
+                },
+                Family {
+                    id: 2,
+                    husband: Some(4),
+                    wife: Some(3),
+                    children: vec![],
+                    marriage: None,
+                },
+            ],
+        );
+        let layout = build_layout(&ds);
+        let n: HashMap<i64, &LaidOutNode> = layout.nodes.iter().map(|x| (x.id, x)).collect();
+        let step = NODE_WIDTH + GAP_X;
+        let idx = |id: i64| n[&id].x / step;
+        let mut children = vec![idx(3), idx(4), idx(5), idx(6)];
+        children.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        for w in children.windows(2) {
+            assert!(
+                w[1] - w[0] <= 1.0 + 0.51,
+                "gap between children: {:?}",
+                children
+            );
+        }
+        let parents_center = (n[&1].x + n[&2].x + NODE_WIDTH) / 2.0;
+        let kids_center = (n[&3].x + n[&6].x + NODE_WIDTH) / 2.0;
+        assert!((parents_center - kids_center).abs() < 3.0 * step);
     }
 }

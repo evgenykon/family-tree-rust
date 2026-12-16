@@ -126,6 +126,7 @@ struct Layout: Codable {
     let width: Double
     let height: Double
     let nodes: [LaidOutNode]
+    let focus: Int64?
 }
 
 struct FFIEnvelope: Codable {

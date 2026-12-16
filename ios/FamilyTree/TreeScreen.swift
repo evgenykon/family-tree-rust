@@ -4,13 +4,14 @@ struct TreeScreen: View {
     @EnvironmentObject private var store: TreeStore
     @Binding var showImporter: Bool
     @State private var path: [Int64] = []
-    @State private var scale: CGFloat = 0.5
+    @State private var scale: CGFloat = 0.6
+    @State private var fitToken = 0
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
                 if let tree = store.tree {
-                    TreeCanvas(tree: tree, scale: $scale) { id in
+                    TreeCanvas(tree: tree, scale: $scale, fitToken: fitToken) { id in
                         path = [id]
                     }
                     .background(Color(white: 0.06))
@@ -30,11 +31,11 @@ struct TreeScreen: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { scale = 0.5 }
+                        fitToken += 1
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
-                    .accessibilityLabel("Сбросить масштаб")
+                    .accessibilityLabel("Показать всё дерево")
                     Button {
                         showImporter = true
                     } label: {
@@ -53,45 +54,94 @@ struct TreeScreen: View {
 struct TreeCanvas: View {
     let tree: TreeData
     @Binding var scale: CGFloat
+    let fitToken: Int
     let onSelect: (Int64) -> Void
     @State private var gestureBase: CGFloat?
+    @State private var didInitialFit = false
 
     var body: some View {
         let layout = tree.layout
         let width = max(layout.width, 1) * scale
         let height = max(layout.height, 1) * scale
-        ScrollView([.horizontal, .vertical], showsIndicators: false) {
-            Canvas { context, _ in
-                draw(context: &context)
-            }
-            .frame(width: width, height: height)
-            .contentShape(Rectangle())
-            .gesture(
-                SpatialTapGesture().onEnded { value in
-                    let point = CGPoint(
-                        x: value.location.x / scale,
-                        y: value.location.y / scale
-                    )
-                    let nw = CGFloat(layout.nodeWidth)
-                    let nh = CGFloat(layout.nodeHeight)
-                    if let node = layout.nodes.first(where: {
-                        point.x >= $0.x && point.x <= $0.x + nw &&
-                        point.y >= $0.y && point.y <= $0.y + nh
-                    }) {
-                        onSelect(node.id)
+        GeometryReader { geo in
+            ScrollViewReader { proxy in
+                ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                    ZStack(alignment: .topLeading) {
+                        Canvas { context, _ in
+                            draw(context: &context)
+                        }
+                        .frame(width: width, height: height)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            SpatialTapGesture().onEnded { value in
+                                let point = CGPoint(
+                                    x: value.location.x / scale,
+                                    y: value.location.y / scale
+                                )
+                                let nw = CGFloat(layout.nodeWidth)
+                                let nh = CGFloat(layout.nodeHeight)
+                                if let node = layout.nodes.first(where: {
+                                    point.x >= $0.x && point.x <= $0.x + nw &&
+                                    point.y >= $0.y && point.y <= $0.y + nh
+                                }) {
+                                    onSelect(node.id)
+                                }
+                            }
+                        )
+                        // невидимые якоря, чтобы ScrollViewReader мог прокрутить к персоне
+                        ForEach(layout.nodes) { node in
+                            Color.clear
+                                .frame(
+                                    width: CGFloat(layout.nodeWidth) * scale,
+                                    height: CGFloat(layout.nodeHeight) * scale
+                                )
+                                .offset(x: CGFloat(node.x) * scale, y: CGFloat(node.y) * scale)
+                                .id(node.id)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(width: width, height: height, alignment: .topLeading)
+                }
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { value in
+                            if gestureBase == nil { gestureBase = scale }
+                            let base = gestureBase ?? scale
+                            scale = min(max(base * value.magnification, 0.15), 3.0)
+                        }
+                        .onEnded { _ in gestureBase = nil }
+                )
+                .onAppear {
+                    if !didInitialFit {
+                        didInitialFit = true
+                        applyFit(geo: geo, proxy: proxy)
                     }
                 }
-            )
-        }
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    if gestureBase == nil { gestureBase = scale }
-                    let base = gestureBase ?? scale
-                    scale = min(max(base * value.magnification, 0.25), 3.0)
+                .onChange(of: fitToken) { _, _ in
+                    applyFit(geo: geo, proxy: proxy)
                 }
-                .onEnded { _ in gestureBase = nil }
-        )
+                .onChange(of: tree.layout.width) { _, _ in
+                    applyFit(geo: geo, proxy: proxy)
+                }
+            }
+        }
+    }
+
+    /// Подгоняет масштаб под высоту (все поколения видны) и центрирует на «стволе».
+    private func applyFit(geo: GeometryProxy, proxy: ScrollViewProxy) {
+        let layout = tree.layout
+        let availableHeight = geo.size.height - 24
+        let fitted = availableHeight > 0 ? availableHeight / CGFloat(max(layout.height, 1)) : 0.6
+        withAnimation(.easeInOut(duration: 0.2)) {
+            scale = min(max(fitted, 0.15), 1.0)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            if let focus = layout.focus {
+                proxy.scrollTo(focus, anchor: .center)
+            } else if let first = layout.nodes.first {
+                proxy.scrollTo(first.id, anchor: .topLeading)
+            }
+        }
     }
 
     // MARK: - Отрисовка

@@ -11,5 +11,6 @@ struct FamilyTreeApp: App {
                 .task { store.loadIfNeeded() }
                 .preferredColorScheme(.dark)
         }
+        .defaultSize(width: 1280, height: 860)
     }
 }

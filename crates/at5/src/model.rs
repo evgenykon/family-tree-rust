@@ -186,6 +186,8 @@ pub struct Layout {
     pub width: f64,
     pub height: f64,
     pub nodes: Vec<LaidOutNode>,
+    /// Персона, на которой стоит центрировать вид (больше всего потомков).
+    pub focus: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
