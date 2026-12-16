@@ -52,96 +52,98 @@ struct TreeScreen: View {
 }
 
 struct TreeCanvas: View {
+    @EnvironmentObject private var store: TreeStore
     let tree: TreeData
     @Binding var scale: CGFloat
     let fitToken: Int
     let onSelect: (Int64) -> Void
     @State private var gestureBase: CGFloat?
     @State private var didInitialFit = false
+    @State private var scrollOffset: CGPoint = .zero
+    @State private var scrollTick = 0
 
     var body: some View {
         let layout = tree.layout
         let width = max(layout.width, 1) * scale
         let height = max(layout.height, 1) * scale
         GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                    ZStack(alignment: .topLeading) {
-                        Canvas { context, _ in
-                            draw(context: &context)
-                        }
-                        .frame(width: width, height: height)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            SpatialTapGesture().onEnded { value in
-                                let point = CGPoint(
-                                    x: value.location.x / scale,
-                                    y: value.location.y / scale
-                                )
-                                let nw = CGFloat(layout.nodeWidth)
-                                let nh = CGFloat(layout.nodeHeight)
-                                if let node = layout.nodes.first(where: {
-                                    point.x >= $0.x && point.x <= $0.x + nw &&
-                                    point.y >= $0.y && point.y <= $0.y + nh
-                                }) {
-                                    onSelect(node.id)
-                                }
-                            }
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                Canvas { context, _ in
+                    draw(context: &context)
+                }
+                .frame(width: width, height: height)
+                .contentShape(Rectangle())
+                .gesture(
+                    SpatialTapGesture().onEnded { value in
+                        let point = CGPoint(
+                            x: value.location.x / scale,
+                            y: value.location.y / scale
                         )
-                        // невидимые якоря, чтобы ScrollViewReader мог прокрутить к персоне
-                        ForEach(layout.nodes) { node in
-                            Color.clear
-                                .frame(
-                                    width: CGFloat(layout.nodeWidth) * scale,
-                                    height: CGFloat(layout.nodeHeight) * scale
-                                )
-                                .offset(x: CGFloat(node.x) * scale, y: CGFloat(node.y) * scale)
-                                .id(node.id)
-                                .allowsHitTesting(false)
+                        let nw = CGFloat(layout.nodeWidth)
+                        let nh = CGFloat(layout.nodeHeight)
+                        if let node = layout.nodes.first(where: {
+                            point.x >= $0.x && point.x <= $0.x + nw &&
+                            point.y >= $0.y && point.y <= $0.y + nh
+                        }) {
+                            onSelect(node.id)
                         }
                     }
-                    .frame(width: width, height: height, alignment: .topLeading)
-                }
-                .simultaneousGesture(
-                    MagnifyGesture()
-                        .onChanged { value in
-                            if gestureBase == nil { gestureBase = scale }
-                            let base = gestureBase ?? scale
-                            scale = min(max(base * value.magnification, 0.15), 3.0)
-                        }
-                        .onEnded { _ in gestureBase = nil }
                 )
-                .onAppear {
-                    if !didInitialFit {
-                        didInitialFit = true
-                        applyFit(geo: geo, proxy: proxy)
+                // точная прокрутка к нужной точке (SwiftUI scrollTo по якорям внутри Canvas ненадёжен)
+                .background(
+                    ScrollOffsetSetter(offset: scrollOffset, trigger: scrollTick)
+                        .frame(width: 0, height: 0)
+                )
+            }
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        if gestureBase == nil { gestureBase = scale }
+                        let base = gestureBase ?? scale
+                        scale = min(max(base * value.magnification, 0.15), 3.0)
                     }
+                    .onEnded { _ in gestureBase = nil }
+            )
+            .onAppear {
+                // onAppear может прийти до первого layout (geo.size == .zero)
+                if !didInitialFit && geo.size.width > 0 {
+                    didInitialFit = true
+                    applyFit(geo: geo)
                 }
-                .onChange(of: fitToken) { _, _ in
-                    applyFit(geo: geo, proxy: proxy)
+            }
+            .onChange(of: geo.size) { _, newSize in
+                if !didInitialFit && newSize.width > 0 {
+                    didInitialFit = true
+                    applyFit(geo: geo)
                 }
-                .onChange(of: tree.layout.width) { _, _ in
-                    applyFit(geo: geo, proxy: proxy)
-                }
+            }
+            .onChange(of: fitToken) { _, _ in
+                applyFit(geo: geo)
+            }
+            .onChange(of: tree.layout.width) { _, _ in
+                applyFit(geo: geo)
             }
         }
     }
 
     /// Подгоняет масштаб под высоту (все поколения видны) и центрирует на «стволе».
-    private func applyFit(geo: GeometryProxy, proxy: ScrollViewProxy) {
+    private func applyFit(geo: GeometryProxy) {
         let layout = tree.layout
         let availableHeight = geo.size.height - 24
         let fitted = availableHeight > 0 ? availableHeight / CGFloat(max(layout.height, 1)) : 0.6
-        withAnimation(.easeInOut(duration: 0.2)) {
-            scale = min(max(fitted, 0.15), 1.0)
+        let newScale = min(max(fitted, 0.15), 1.0)
+        scale = newScale
+        // Отладка: SIMCTL_CHILD_FTR_FOCUS=<id> — центрировать вид на конкретной персоне
+        let focusOverride = ProcessInfo.processInfo.environment["FTR_FOCUS"].flatMap { Int64($0) }
+        let targetId = focusOverride ?? layout.focus ?? layout.nodes.first?.id
+        if let id = targetId, let node = layout.nodes.first(where: { $0.id == id }) {
+            let cx = (CGFloat(node.x) + CGFloat(layout.nodeWidth) / 2) * newScale
+            let cy = (CGFloat(node.y) + CGFloat(layout.nodeHeight) / 2) * newScale
+            scrollOffset = CGPoint(x: cx - geo.size.width / 2, y: cy - geo.size.height / 2)
+        } else {
+            scrollOffset = .zero
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            if let focus = layout.focus {
-                proxy.scrollTo(focus, anchor: .center)
-            } else if let first = layout.nodes.first {
-                proxy.scrollTo(first.id, anchor: .topLeading)
-            }
-        }
+        scrollTick += 1
     }
 
     // MARK: - Отрисовка
@@ -215,7 +217,8 @@ struct TreeCanvas: View {
             ctx.stroke(path, with: .color(lineColor), lineWidth: 2)
         }
 
-        // Карточки
+        // Карточки (с мини-фото слева)
+        let avatarSide: CGFloat = 46
         for node in layout.nodes {
             guard let person = persons[node.id] else { continue }
             let rect = CGRect(x: node.x, y: node.y, width: Double(nw), height: Double(nh))
@@ -232,18 +235,76 @@ struct TreeCanvas: View {
             ctx.fill(box, with: .color(fill))
             ctx.stroke(box, with: .color(.white.opacity(0.22)), lineWidth: 1)
 
-            let name = Self.truncate(person.shortName, max: 21)
+            // Мини-фото (первое из привязанных к персоне) или инициалы
+            let avatarRect = CGRect(
+                x: rect.minX + 9,
+                y: rect.midY - avatarSide / 2,
+                width: avatarSide,
+                height: avatarSide
+            )
+            let avatarPath = Path(roundedRect: avatarRect, cornerRadius: 9)
+            if let docId = person.photos.first, let img = store.cachedImage(for: docId), img.size.width > 0, img.size.height > 0 {
+                let resolved = ctx.resolve(Image(platformImage: img))
+                let iw = img.size.width
+                let ih = img.size.height
+                let scaleF = max(avatarRect.width / iw, avatarRect.height / ih)
+                let drawW = iw * scaleF
+                let drawH = ih * scaleF
+                let drawRect = CGRect(
+                    x: avatarRect.midX - drawW / 2,
+                    y: avatarRect.midY - drawH / 2,
+                    width: drawW,
+                    height: drawH
+                )
+                ctx.drawLayer { layer in
+                    layer.clip(to: avatarPath)
+                    layer.draw(resolved, in: drawRect)
+                }
+                ctx.stroke(avatarPath, with: .color(.white.opacity(0.45)), lineWidth: 1.5)
+            } else {
+                ctx.fill(avatarPath, with: .color(.white.opacity(0.14)))
+                var initialsText = ctx.resolve(
+                    Text(Self.initials(person)).font(.system(size: 17, weight: .bold))
+                )
+                initialsText.shading = .color(.white.opacity(0.85))
+                ctx.draw(
+                    initialsText,
+                    at: CGPoint(x: avatarRect.midX, y: avatarRect.midY),
+                    anchor: .center
+                )
+            }
+
+            let textX = avatarRect.maxX + 8
+            let textWidth = rect.maxX - textX - 6
+            let nameChars = max(6, Int(textWidth / 7.4))
+            let name = Self.truncate(person.shortName, max: nameChars)
             var nameText = ctx.resolve(Text(name).font(.system(size: 13, weight: .semibold)))
             nameText.shading = .color(.white)
-            ctx.draw(nameText, at: CGPoint(x: rect.midX, y: rect.midY - 10), anchor: .center)
+            ctx.draw(
+                nameText,
+                at: CGPoint(x: textX, y: rect.midY - 10),
+                anchor: .leading
+            )
 
-            let years = Self.truncate(person.lifespanText, max: 24)
+            let yearsChars = max(6, Int(textWidth / 6.2))
+            let years = Self.truncate(person.lifespanText, max: yearsChars)
             if !years.isEmpty {
                 var yearsText = ctx.resolve(Text(years).font(.system(size: 11)))
                 yearsText.shading = .color(Color(white: 0.85))
-                ctx.draw(yearsText, at: CGPoint(x: rect.midX, y: rect.midY + 10), anchor: .center)
+                ctx.draw(
+                    yearsText,
+                    at: CGPoint(x: textX, y: rect.midY + 10),
+                    anchor: .leading
+                )
             }
         }
+    }
+
+    private static func initials(_ p: Person) -> String {
+        let a = p.surname.first.map(String.init) ?? ""
+        let b = p.givenName.first.map(String.init) ?? ""
+        let s = a + b
+        return s.isEmpty ? "?" : s
     }
 
     private static func truncate(_ s: String, max: Int) -> String {
