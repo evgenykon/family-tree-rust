@@ -9,3 +9,10 @@ ios/DerivedData/
 *.log
 ios/FamilyTree/Info.plist
 ios/FamilyTree/InfoMac.plist
+
+# Данные семейного древа и фотографии в репозиторий не коммитим
+*.at5
+*.at4
+*.files/
+*.ged
+*.gedcom
