@@ -178,13 +178,32 @@ fn build_date(
 
 type Strings = HashMap<(i64, i64, i64), String>;
 
+/// Декодирует полный текст из `vblob` (UTF-8, иногда с нулевым байтом в конце).
+fn decode_blob(bytes: &[u8]) -> Option<String> {
+    let mut end = bytes.len();
+    while end > 0 && bytes[end - 1] == 0 {
+        end -= 1;
+    }
+    let slice = &bytes[..end];
+    if slice.is_empty() {
+        return None;
+    }
+    String::from_utf8(slice.to_vec())
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 fn load_strings(conn: &Connection) -> Result<Strings, Error> {
     let main_lang: i64 = conn
         .query_row("SELECT COALESCE(mainlang_id, 1) FROM Global LIMIT 1", [], |r| r.get(0))
         .unwrap_or(1);
+    // В «Древе Жизни» длинные тексты (примечания, описания событий, заметки)
+    // не влезают в vstr (обрезается на ~120 символах) — полный текст лежит
+    // в vblob. Поэтому vblob приоритетнее.
     let mut stmt = conn.prepare(
-        "SELECT rec_table, rec_id, f_id, vstr FROM ValuesStr \
-         WHERE rec_db_id = 0 AND vstr IS NOT NULL AND vstr <> '' \
+        "SELECT rec_table, rec_id, f_id, vstr, vblob FROM ValuesStr \
+         WHERE rec_db_id = 0 AND ((vstr IS NOT NULL AND vstr <> '') OR vblob IS NOT NULL) \
          ORDER BY (lang_id <> ?1), lang_id",
     )?;
     let rows = stmt.query_map([main_lang], |r| {
@@ -192,13 +211,20 @@ fn load_strings(conn: &Connection) -> Result<Strings, Error> {
             r.get::<_, i64>(0)?,
             r.get::<_, i64>(1)?,
             r.get::<_, i64>(2)?,
-            r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<Vec<u8>>>(4)?,
         ))
     })?;
     let mut map = Strings::new();
     for row in rows {
-        let (t, rec, f, v) = row?;
-        map.entry((t, rec, f)).or_insert(v);
+        let (t, rec, f, vstr, vblob) = row?;
+        let value = vblob
+            .as_deref()
+            .and_then(decode_blob)
+            .or_else(|| vstr.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+        if let Some(v) = value {
+            map.entry((t, rec, f)).or_insert(v);
+        }
     }
     Ok(map)
 }
@@ -931,6 +957,19 @@ mod tests {
             .unwrap();
         assert_eq!(d.kind, DateKind::Range);
         assert_eq!(d.text, "с 05.2009 по 05.2012");
+    }
+
+    #[test]
+    fn blob_decoding_prefers_full_text() {
+        let blob = "длинный текст примечания".as_bytes().to_vec();
+        assert_eq!(decode_blob(&blob).as_deref(), Some("длинный текст примечания"));
+        // нулевой терминатор в конце допустим
+        let mut with_zero = blob.clone();
+        with_zero.push(0);
+        with_zero.push(0);
+        assert_eq!(decode_blob(&with_zero).as_deref(), Some("длинный текст примечания"));
+        assert_eq!(decode_blob(&[]), None);
+        assert_eq!(decode_blob(&[0, 0]), None);
     }
 
     #[test]
