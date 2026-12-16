@@ -54,14 +54,21 @@ struct PhotoViewer: View {
                     .onTapGesture { onClose() }
 
                 if let image {
+                    // Рамка ровно по пропорциям фото, чтобы вся «подложка» 90%-бокса
+                    // оставалась кликабельной для закрытия (раньше прозрачные поля
+                    // внутри 90% перехватывали клик).
+                    let fitted = Self.fittedSize(
+                        image: image,
+                        maxWidth: geo.size.width * 0.9,
+                        maxHeight: geo.size.height * 0.9
+                    )
                     Image(platformImage: image)
                         .resizable()
                         .interpolation(.high)
-                        .scaledToFit()
-                        .frame(width: geo.size.width * 0.9, height: geo.size.height * 0.9)
+                        .frame(width: fitted.width, height: fitted.height)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .shadow(color: .black.opacity(0.6), radius: 24, x: 0, y: 8)
-                        // поглощаем клик по фото, чтобы не закрывать просмотр
+                        // поглощаем клик по самому фото, чтобы не закрывать просмотр
                         .contentShape(Rectangle())
                         .onTapGesture { }
                 } else {
@@ -92,5 +99,13 @@ struct PhotoViewer: View {
         .task(id: docId) {
             image = store.cachedImage(for: docId)
         }
+    }
+
+    /// Размер, в который фото вписывается в 90%-рамку с сохранением пропорций.
+    static func fittedSize(image: PlatformImage, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
+        let iw = max(image.size.width, 1)
+        let ih = max(image.size.height, 1)
+        let scale = min(maxWidth / iw, maxHeight / ih)
+        return CGSize(width: iw * scale, height: ih * scale)
     }
 }
