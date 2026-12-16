@@ -38,8 +38,12 @@ struct PhotoThumb: View {
 struct PhotoViewer: View {
     @EnvironmentObject private var store: TreeStore
     let docId: Int64
-    @Environment(\.dismiss) private var dismiss
+    /// Закрытие просмотра (сбрасывает привязку в родителе).
+    let onClose: () -> Void
     @State private var image: PlatformImage?
+    #if os(macOS)
+    @State private var escMonitor: Any?
+    #endif
 
     var body: some View {
         GeometryReader { geo in
@@ -47,7 +51,7 @@ struct PhotoViewer: View {
                 Color.black.opacity(0.92)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture { dismiss() }
+                    .onTapGesture { onClose() }
 
                 if let image {
                     Image(platformImage: image)
@@ -64,18 +68,26 @@ struct PhotoViewer: View {
                     Text("Фото не найдено в папке .files")
                         .foregroundStyle(.secondary)
                 }
-
-                // скрытая кнопка: Esc (= cancelAction) закрывает просмотр на macOS
-                Button("") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                    .frame(width: 0, height: 0)
-                    .opacity(0)
-                    .accessibilityHidden(true)
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
         #if os(macOS)
-        .onExitCommand { dismiss() }
+        // Esc перехватываем до NavigationStack, иначе он закрывает ещё и карточку персоны
+        .onAppear {
+            escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                if event.keyCode == 53 {
+                    DispatchQueue.main.async { onClose() }
+                    return nil
+                }
+                return event
+            }
+        }
+        .onDisappear {
+            if let monitor = escMonitor {
+                NSEvent.removeMonitor(monitor)
+                escMonitor = nil
+            }
+        }
         #endif
         .task(id: docId) {
             image = store.cachedImage(for: docId)
