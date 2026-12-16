@@ -6,11 +6,19 @@ struct PersonDetailView: View {
     @State private var viewerDocId: Int64?
 
     var body: some View {
-        if let person = store.person(personId) {
-            content(for: person)
-        } else {
-            Text("Персона не найдена")
-                .foregroundStyle(.secondary)
+        Group {
+            if let person = store.person(personId) {
+                content(for: person)
+            } else {
+                Text("Персона не найдена")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task(id: personId) {
+            // Отладка: SIMCTL_CHILD_FTR_PHOTO=<docId> — сразу открыть фото на весь экран
+            if let raw = ProcessInfo.processInfo.environment["FTR_PHOTO"], let id = Int64(raw) {
+                viewerDocId = id
+            }
         }
     }
 
@@ -63,10 +71,7 @@ struct PersonDetailView: View {
         .background(Color(white: 0.05))
         .navigationTitle(p.shortName)
         .inlineNavTitle()
-        .sheet(item: $viewerDocId) { docId in
-            PhotoViewer(docId: docId)
-                .environmentObject(store)
-        }
+        .photoViewer(item: $viewerDocId)
     }
 
     // MARK: - Шапка

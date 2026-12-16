@@ -29,6 +29,22 @@ func loadPlatformImage(data: Data) -> PlatformImage? {
 #endif
 
 extension View {
+    /// Показ фото-просмотра: на iOS — полноэкранно, на macOS — оверлей поверх окна.
+    @ViewBuilder
+    func photoViewer(item: Binding<Int64?>) -> some View {
+        #if os(iOS)
+        self.fullScreenCover(item: item) { id in
+            PhotoViewer(docId: id)
+        }
+        #else
+        self.overlay {
+            if let id = item.wrappedValue {
+                PhotoViewer(docId: id)
+            }
+        }
+        #endif
+    }
+
     /// Минимальный размер окна на macOS.
     @ViewBuilder
     func macMinWindowSize() -> some View {

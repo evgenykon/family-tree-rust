@@ -87,7 +87,8 @@ cargo run -p at5-cli -- layout  path/to/tree.at5
 `FTR_OPEN_PERSON=<id>` — открыть карточку персоны сразу;
 `FTR_TAB=1` — открыть вкладку «Люди»;
 `FTR_TREE_FOLDER=/path/to/folder` — открыть папку с древом напрямую, без копирования;
-`FTR_FOCUS=<id>` — центрировать дерево на указанной персоне.
+`FTR_FOCUS=<id>` — центрировать дерево на указанной персоне;
+`FTR_PHOTO=<docId>` — открыть карточку сразу с просмотром фото (вместе с `FTR_OPEN_PERSON`).
 
 ## API Rust-ядра
 

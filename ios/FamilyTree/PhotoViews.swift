@@ -33,6 +33,8 @@ struct PhotoThumb: View {
     }
 }
 
+/// Просмотр фото: изображение занимает 90% экрана, без крестика.
+/// Закрывается кликом мимо фото или клавишей Esc.
 struct PhotoViewer: View {
     @EnvironmentObject private var store: TreeStore
     let docId: Int64
@@ -40,32 +42,41 @@ struct PhotoViewer: View {
     @State private var image: PlatformImage?
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let image {
-                Image(platformImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .ignoresSafeArea(edges: .bottom)
-            } else {
-                Text("Фото не найдено в папке .files")
-                    .foregroundStyle(.secondary)
-            }
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title)
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    .padding()
+        GeometryReader { geo in
+            ZStack {
+                Color.black.opacity(0.92)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+
+                if let image {
+                    Image(platformImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                        .frame(width: geo.size.width * 0.9, height: geo.size.height * 0.9)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .shadow(color: .black.opacity(0.6), radius: 24, x: 0, y: 8)
+                        // поглощаем клик по фото, чтобы не закрывать просмотр
+                        .contentShape(Rectangle())
+                        .onTapGesture { }
+                } else {
+                    Text("Фото не найдено в папке .files")
+                        .foregroundStyle(.secondary)
                 }
-                Spacer()
+
+                // скрытая кнопка: Esc (= cancelAction) закрывает просмотр на macOS
+                Button("") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
+        #if os(macOS)
+        .onExitCommand { dismiss() }
+        #endif
         .task(id: docId) {
             image = store.cachedImage(for: docId)
         }
