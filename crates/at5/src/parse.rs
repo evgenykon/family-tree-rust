@@ -278,6 +278,9 @@ struct RoleInfo {
     is_main: bool,
     is_male: bool,
     is_female: bool,
+    /// Нейтральная роль-участник (оба названия, но ismain = 0) — для событий
+    /// без явной главной роли (образование, работа, проживание) это сам субъект.
+    is_neutral: bool,
 }
 
 /// Парсит `.at5` и возвращает нормализованный набор данных.
@@ -318,13 +321,17 @@ pub fn parse_at5(path: &Path) -> Result<Dataset, Error> {
             ))
         })?;
         for row in rows {
-            let (id, _et_id, _ismain, mn, fnm) = row?;
+            let (id, _et_id, ismain, mn, fnm) = row?;
             role_info.insert(
                 id,
                 RoleInfo {
-                    is_main: mn.is_some() && fnm.is_some(),
+                    // главная роль события: и мужское, и женское название + флаг ismain.
+                    // Без флага нейтральные роли-участники (id 26, et_id NULL) ошибочно
+                    // считались «ребёнком» и дублировали события «Рождение».
+                    is_main: ismain != 0 && mn.is_some() && fnm.is_some(),
                     is_male: mn.is_some() && fnm.is_none(),
                     is_female: fnm.is_some() && mn.is_none(),
+                    is_neutral: ismain == 0 && mn.is_some() && fnm.is_some(),
                 },
             );
         }
@@ -882,11 +889,11 @@ fn role_name(role: Option<&RoleInfo>, gedcom: &str) -> String {
             _ => "Участник",
         },
         "DEAT" | "BURI" | "CREM" => match role {
-            Some(r) if r.is_main => "",
+            Some(r) if r.is_main || r.is_neutral => "",
             _ => "Участник",
         },
         _ => match role {
-            Some(r) if r.is_main => "",
+            Some(r) if r.is_main || r.is_neutral => "",
             Some(r) if r.is_male => "Мужчина",
             Some(r) if r.is_female => "Женщина",
             _ => "Участник",
