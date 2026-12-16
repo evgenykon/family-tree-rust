@@ -22,6 +22,7 @@ targets:
           - "Info.plist"
           - "InfoMac.plist"
           - "FamilyTree-Bridging-Header.h"
+          - "Assets-macOS.xcassets"
     dependencies:
       - framework: build/FamilyTreeFFI.xcframework
         embed: false
@@ -35,6 +36,7 @@ targets:
         CODE_SIGN_STYLE: Automatic
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: FamilyTree/Info.plist
       properties:
@@ -72,6 +74,7 @@ targets:
           - "Info.plist"
           - "InfoMac.plist"
           - "FamilyTree-Bridging-Header.h"
+          - "Assets-iOS.xcassets"
     dependencies:
       - framework: build/FamilyTreeFFI-macOS.xcframework
         embed: false
@@ -86,6 +89,7 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_HARDENED_RUNTIME: NO
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: FamilyTree/InfoMac.plist
       properties:

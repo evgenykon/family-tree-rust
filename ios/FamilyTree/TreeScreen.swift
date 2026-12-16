@@ -4,7 +4,7 @@ struct TreeScreen: View {
     @EnvironmentObject private var store: TreeStore
     @Binding var showImporter: Bool
     @State private var path: [Int64] = []
-    @State private var scale: CGFloat = 0.75
+    @State private var scale: CGFloat = 0.5
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,7 +30,7 @@ struct TreeScreen: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
-                        withAnimation(.easeInOut(duration: 0.2)) { scale = 0.75 }
+                        withAnimation(.easeInOut(duration: 0.2)) { scale = 0.5 }
                     } label: {
                         Image(systemName: "arrow.up.left.and.arrow.down.right")
                     }
@@ -124,10 +124,22 @@ struct TreeCanvas: View {
                 let y = h.y + nh / 2
                 let left = min(h.x, w.x)
                 let right = max(h.x, w.x)
-                if right - left <= nw + 240 {
+                if right - left <= nw + 40 {
+                    // супруги рядом: прямая линия между карточками
                     var path = Path()
                     path.move(to: CGPoint(x: left + nw, y: y))
                     path.addLine(to: CGPoint(x: right, y: y))
+                    ctx.stroke(path, with: .color(Color(white: 0.75)), lineWidth: 3)
+                } else {
+                    // супруги далеко (несколько браков/перенос): дуга под карточками
+                    let a = CGPoint(x: h.x + nw / 2, y: h.y + nh)
+                    let b = CGPoint(x: w.x + nw / 2, y: w.y + nh)
+                    var path = Path()
+                    path.move(to: a)
+                    path.addQuadCurve(
+                        to: b,
+                        control: CGPoint(x: (a.x + b.x) / 2, y: max(a.y, b.y) + 28)
+                    )
                     ctx.stroke(path, with: .color(Color(white: 0.75)), lineWidth: 3)
                 }
             }
@@ -135,19 +147,20 @@ struct TreeCanvas: View {
             let parents = [husband, wife].compactMap { $0 }
             guard !parents.isEmpty, !kids.isEmpty else { continue }
             let pivotX = parents.map { $0.x }.reduce(0, +) / CGFloat(parents.count) + nw / 2
-            let startY = parents.map { $0.y }.max() ?? 0 + nh
-            let busY = (kids.map { $0.y }.min() ?? 0) - 34
-            if busY < startY { continue }
+            // шина сразу под родителями, затем спуски к каждому ребёнку
+            let parentBottom = (parents.map { $0.y }.max() ?? 0) + nh
+            let busY = parentBottom + 34
+            let xs = kids.map { $0.x + nw / 2 }
 
             var path = Path()
-            path.move(to: CGPoint(x: pivotX, y: startY))
+            path.move(to: CGPoint(x: pivotX, y: parentBottom))
             path.addLine(to: CGPoint(x: pivotX, y: busY))
-            let xs = kids.map { $0.x + nw / 2 }
-            path.move(to: CGPoint(x: xs.min()!, y: busY))
-            path.addLine(to: CGPoint(x: xs.max()!, y: busY))
+            path.move(to: CGPoint(x: min(xs.min()!, pivotX), y: busY))
+            path.addLine(to: CGPoint(x: max(xs.max()!, pivotX), y: busY))
             for kid in kids {
-                path.move(to: CGPoint(x: kid.x + nw / 2, y: busY))
-                path.addLine(to: CGPoint(x: kid.x + nw / 2, y: kid.y))
+                let kx = kid.x + nw / 2
+                path.move(to: CGPoint(x: kx, y: busY))
+                path.addLine(to: CGPoint(x: kx, y: kid.y))
             }
             ctx.stroke(path, with: .color(lineColor), lineWidth: 2)
         }
