@@ -26,9 +26,9 @@ struct TreeScreen: View {
                 }
             }
             .navigationTitle(store.tree?.dataset.title ?? "Дерево")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineNavTitle()
             .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { scale = 0.75 }
                     } label: {

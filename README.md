@@ -1,9 +1,9 @@
 # family-tree-rust
 
-iOS-приложение для просмотра семейного древа из файлов «Древа Жизни» (Genery Software).
+Приложение (iOS и macOS) для просмотра семейного древа из файлов «Древа Жизни» (Genery Software).
 
 * **Rust-ядро** (`crates/at5`) — разбор `.at5` (SQLite-база «Древа Жизни 5»): персоны, семьи, события, даты, места, фотографии + раскладка дерева по поколениям.
-* **iOS-приложение** (`ios/`) — SwiftUI: графическое дерево (Canvas + жесты), список людей с поиском, карточка персоны (фото, даты, события, родственники), импорт папки с `.at5` и `.files`.
+* **Приложение iOS + macOS** (`ios/`) — SwiftUI: графическое дерево (Canvas + жесты), список людей с поиском, карточка персоны (фото, даты, события, родственники), импорт папки с `.at5` и `.files`.
 
 ## Структура
 
@@ -18,6 +18,7 @@ crates/ffi/                # C ABI: ft_load(path) -> JSON, ft_free, ft_version
 ios/FamilyTree/            # SwiftUI-приложение
 ios/project.yml            # проект XcodeGen
 scripts/build-rust-ios.sh  # сборка Rust под iOS + XCFramework (device + simulator)
+scripts/build-rust-mac.sh  # сборка Rust под macOS + XCFramework (arm64 + x86_64)
 .github/workflows/ci.yml   # cargo test, сборка XCFramework, xcodebuild (симулятор)
 ```
 
@@ -39,7 +40,7 @@ scripts/build-rust-ios.sh  # сборка Rust под iOS + XCFramework (device 
 
 ## Сборка
 
-Требуется Rust (targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`), Xcode, XcodeGen.
+Требуется Rust (targets `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`, `aarch64-apple-darwin`, `x86_64-apple-darwin`), Xcode, XcodeGen.
 
 ```bash
 # 1. Rust-ядро + XCFramework
@@ -53,6 +54,18 @@ xcodebuild -project ios/FamilyTree.xcodeproj -scheme FamilyTree \
 ```
 
 Для запуска на устройстве нужен Development Team в `ios/project.yml` (`DEVELOPMENT_TEAM`) и подпись.
+
+### macOS
+
+```bash
+bash scripts/build-rust-mac.sh
+cd ios && xcodegen generate && cd ..
+xcodebuild -project ios/FamilyTree.xcodeproj -scheme FamilyTreeMac \
+  -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+open ios/build/DerivedDataMac/Build/Products/Debug/FamilyTreeMac.app
+```
+
+macOS-версия использует тот же SwiftUI-код (`Platform.swift` прячет разницу UIImage/NSImage), данные импорта хранит в `~/Library/Application Support/FamilyTree/Import/`.
 
 ## CLI
 
@@ -69,9 +82,10 @@ cargo run -p at5-cli -- layout  path/to/tree.at5
 3. Вкладка «Дерево» — граф с масштабированием (pinch) и панорамированием; тап по карточке открывает персону.
 4. Вкладка «Люди» — список с поиском по имени/фамилии/году.
 
-Отладочные переменные окружения симулятора:
-`SIMCTL_CHILD_FTR_OPEN_PERSON=<id>` — открыть карточку персоны сразу;
-`SIMCTL_CHILD_FTR_TAB=1` — открыть вкладку «Люди».
+Отладочные переменные окружения (iOS: с префиксом `SIMCTL_CHILD_`, macOS: напрямую в `open --env`):
+`FTR_OPEN_PERSON=<id>` — открыть карточку персоны сразу;
+`FTR_TAB=1` — открыть вкладку «Люди»;
+`FTR_TREE_FOLDER=/path/to/folder` — открыть папку с древом напрямую, без копирования.
 
 ## API Rust-ядра
 

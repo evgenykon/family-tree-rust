@@ -1,18 +1,17 @@
 import SwiftUI
-import UIKit
 
 struct PhotoThumb: View {
     @EnvironmentObject private var store: TreeStore
     let docId: Int64
     let size: CGFloat
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
     @State private var missing = false
 
     var body: some View {
         ZStack {
             Color(white: 0.15)
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFill()
             } else if missing {
@@ -38,13 +37,13 @@ struct PhotoViewer: View {
     @EnvironmentObject private var store: TreeStore
     let docId: Int64
     @Environment(\.dismiss) private var dismiss
-    @State private var image: UIImage?
+    @State private var image: PlatformImage?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let image {
-                Image(uiImage: image)
+                Image(platformImage: image)
                     .resizable()
                     .scaledToFit()
                     .ignoresSafeArea(edges: .bottom)

@@ -8,3 +8,4 @@ ios/build/
 ios/DerivedData/
 *.log
 ios/FamilyTree/Info.plist
+ios/FamilyTree/InfoMac.plist

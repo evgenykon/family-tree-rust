@@ -37,3 +37,15 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Build macOS app
+        run: |
+          bash scripts/build-rust-mac.sh
+          xcodegen generate --spec ios/project.yml --project ios
+          xcodebuild \
+            -project ios/FamilyTree.xcodeproj \
+            -scheme FamilyTreeMac \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO \
+            build

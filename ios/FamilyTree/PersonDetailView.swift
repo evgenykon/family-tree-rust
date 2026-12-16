@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 struct PersonDetailView: View {
     @EnvironmentObject private var store: TreeStore
@@ -63,7 +62,7 @@ struct PersonDetailView: View {
         }
         .background(Color(white: 0.05))
         .navigationTitle(p.shortName)
-        .navigationBarTitleDisplayMode(.inline)
+        .inlineNavTitle()
         .sheet(item: $viewerDocId) { docId in
             PhotoViewer(docId: docId)
                 .environmentObject(store)

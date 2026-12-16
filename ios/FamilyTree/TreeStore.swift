@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 /// Загрузка и хранение разобранного дерева.
 @MainActor
@@ -13,13 +12,18 @@ final class TreeStore: ObservableObject {
     private(set) var nodesById: [Int64: LaidOutNode] = [:]
     private(set) var docsById: [Int64: DocumentItem] = [:]
     private var photosDir: URL?
-    private let imageCache = NSCache<NSNumber, UIImage>()
+    private let imageCache = NSCache<NSNumber, PlatformImage>()
 
     private let fm = FileManager.default
     private let currentFolderKey = "currentImportFolder"
 
     var documentsDir: URL {
-        fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #if os(macOS)
+        return fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FamilyTree", isDirectory: true)
+        #else
+        return fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #endif
     }
 
     var importsDir: URL {
@@ -30,6 +34,13 @@ final class TreeStore: ObservableObject {
 
     func loadIfNeeded() {
         guard tree == nil else { return }
+        print("FTR loadIfNeeded: env=\(ProcessInfo.processInfo.environment["FTR_TREE_FOLDER"] ?? "nil")")
+        fflush(stdout)
+        // Отладка: FTR_TREE_FOLDER=/path/to/folder открывает папку с древом напрямую (без копирования).
+        if let folder = ProcessInfo.processInfo.environment["FTR_TREE_FOLDER"], !folder.isEmpty {
+            loadTree(in: URL(fileURLWithPath: folder, isDirectory: true))
+            return
+        }
         if let name = UserDefaults.standard.string(forKey: currentFolderKey) {
             let folder = importsDir.appendingPathComponent(name, isDirectory: true)
             if fm.fileExists(atPath: folder.path) {
@@ -89,9 +100,13 @@ final class TreeStore: ObservableObject {
             }
             try load(file: file, folder: folder)
         } catch let err as ImportFailure {
+            print("FTR error: \(err.message)")
+            fflush(stdout)
             errorMessage = err.message
             tree = nil
         } catch {
+            print("FTR error: \(error.localizedDescription)")
+            fflush(stdout)
             errorMessage = "Ошибка чтения папки: \(error.localizedDescription)"
             tree = nil
         }
@@ -136,6 +151,8 @@ final class TreeStore: ObservableObject {
         }
         imageCache.removeAllObjects()
         UserDefaults.standard.set(folder.lastPathComponent, forKey: currentFolderKey)
+        print("FTR loaded: \(tree.dataset.persons.count) persons, \(tree.dataset.families.count) families, \(tree.dataset.documents.count) documents, photosDir=\(photosDir?.path ?? "nil")")
+        fflush(stdout)
     }
 
     func reset() {
@@ -171,12 +188,12 @@ final class TreeStore: ObservableObject {
         return fm.fileExists(atPath: url.path) ? url : nil
     }
 
-    func cachedImage(for docId: Int64) -> UIImage? {
+    func cachedImage(for docId: Int64) -> PlatformImage? {
         if let cached = imageCache.object(forKey: NSNumber(value: docId)) {
             return cached
         }
         guard let url = photoURL(for: docId) else { return nil }
-        guard let data = try? Data(contentsOf: url), let img = UIImage(data: data) else { return nil }
+        guard let data = try? Data(contentsOf: url), let img = loadPlatformImage(data: data) else { return nil }
         imageCache.setObject(img, forKey: NSNumber(value: docId))
         return img
     }

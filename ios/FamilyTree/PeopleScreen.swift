@@ -31,7 +31,7 @@ struct PeopleScreen: View {
                 PersonDetailView(personId: id)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         showImporter = true
                     } label: {

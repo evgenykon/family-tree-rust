@@ -3,12 +3,14 @@ options:
   bundleIdPrefix: com.evgenykon
   deploymentTarget:
     iOS: "17.0"
+    macOS: "14.0"
   createIntermediateGroups: true
 
 settings:
   base:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
 
 targets:
   FamilyTree:
@@ -18,6 +20,7 @@ targets:
       - path: FamilyTree
         excludes:
           - "Info.plist"
+          - "InfoMac.plist"
           - "FamilyTree-Bridging-Header.h"
     dependencies:
       - framework: build/FamilyTreeFFI.xcframework
@@ -59,3 +62,38 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes:
               - public.data
+
+  FamilyTreeMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: FamilyTree
+        excludes:
+          - "Info.plist"
+          - "InfoMac.plist"
+          - "FamilyTree-Bridging-Header.h"
+    dependencies:
+      - framework: build/FamilyTreeFFI-macOS.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evgenykon.familytree.mac
+        PRODUCT_NAME: FamilyTreeMac
+        INFOPLIST_FILE: FamilyTree/InfoMac.plist
+        SWIFT_OBJC_BRIDGING_HEADER: FamilyTree/FamilyTree-Bridging-Header.h
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    info:
+      path: FamilyTree/InfoMac.plist
+      properties:
+        CFBundleDisplayName: Родовое древо
+        CFBundleDevelopmentRegion: ru
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        LSMinimumSystemVersion: "14.0"
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        LSApplicationCategoryType: public.app-category.lifestyle
