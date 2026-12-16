@@ -1,0 +1,13 @@
+[package]
+name = "family-tree-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "family_tree_ffi"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+at5 = { path = "../at5" }
+serde_json = "1"

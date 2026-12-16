@@ -1,0 +1,10 @@
+/target
+**/target
+.DS_Store
+*.xcuserstate
+xcuserdata/
+ios/FamilyTree.xcodeproj/
+ios/build/
+ios/DerivedData/
+*.log
+ios/FamilyTree/Info.plist
