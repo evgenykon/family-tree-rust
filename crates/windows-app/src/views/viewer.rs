@@ -51,7 +51,7 @@ impl FamilyTreeApp {
             .order(egui::Order::Foreground)
             .frame(egui::Frame::new().fill(Color32::from_rgb(10, 10, 12)).inner_margin(egui::Margin::same(10)))
             .show(ctx, |ui| {
-                ui.set_min_size(screen.size());
+                ui.set_min_size(screen.size() - Vec2::splat(20.0));
                 let doc_id = v.doc_id;
                 let enhanced = self.store.enhanced_urls(doc_id);
                 if v.version_index > enhanced.len() {
@@ -103,7 +103,7 @@ impl FamilyTreeApp {
                             acts.push(VAct::AddVersion);
                         }
                         if current_url.is_some() && !enhancing {
-                            if ui.add(egui::Button::new(egui::RichText::new("✦ Улучшить (ИИ)").color(Color32::from_rgb(215, 190, 255)))).clicked() {
+                            if ui.add(egui::Button::new(egui::RichText::new("✨ Улучшить (ИИ)").color(Color32::from_rgb(215, 190, 255)))).clicked() {
                                 v.prompt = net::DEFAULT_ENHANCE_PROMPT.to_string();
                                 v.prompt_open = true;
                             }
@@ -279,7 +279,7 @@ impl FamilyTreeApp {
         // ---------- модалка промпта ----------
         if v.prompt_open {
             let mut open = true;
-            egui::Window::new("✦ Улучшение фотографии")
+            egui::Window::new("✨ Улучшение фотографии")
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)

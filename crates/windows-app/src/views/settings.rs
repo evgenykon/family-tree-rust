@@ -22,10 +22,12 @@ impl FamilyTreeApp {
             .default_width(560.0)
             .show(ctx, |ui| {
                 ui.set_max_width(560.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Готово").clicked() {
-                        close = true;
-                    }
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Готово").clicked() {
+                            close = true;
+                        }
+                    });
                 });
                 ui.separator();
                 ui.add_space(4.0);

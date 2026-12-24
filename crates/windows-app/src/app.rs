@@ -614,10 +614,12 @@ impl FamilyTreeApp {
                 ui.set_max_width(460.0);
                 ui.label(egui::RichText::new(&msg).color(Color32::from_rgb(255, 170, 150)));
                 ui.add_space(8.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("OK").clicked() {
-                        close = true;
-                    }
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("OK").clicked() {
+                            close = true;
+                        }
+                    });
                 });
             });
         if close {
