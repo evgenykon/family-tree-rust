@@ -49,3 +49,28 @@ jobs:
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust tests
+        run: cargo test --workspace
+
+      - name: Build Windows app
+        run: cargo build --release -p family-tree-windows
+
+      - name: Smoke-test fixture parser
+        run: |
+          cargo run -p family-tree-windows --example make_fixture -- "${{ runner.temp }}t-fixture"
+          cargo run -p at5-cli -- summary "${{ runner.temp }}t-fixture\TestTree.at5"
+
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path target/release/FamilyTree.exe -DestinationPath FamilyTree-windows-x64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FamilyTree-windows-x64
+          path: FamilyTree-windows-x64.zip

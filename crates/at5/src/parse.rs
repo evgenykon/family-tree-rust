@@ -32,6 +32,8 @@ pub enum Error {
     NotAt5(String),
     #[error("формат .at4 (Absolute Database) пока не поддерживается: {0}")]
     At4(String),
+    #[error("{0}")]
+    Other(String),
 }
 
 pub fn detect_format(path: &Path) -> Result<&'static str, Error> {

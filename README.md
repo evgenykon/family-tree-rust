@@ -1,6 +1,6 @@
 # family-tree-rust
 
-Приложение (iOS и macOS) для просмотра семейного древа из файлов «Древа Жизни» (Genery Software).
+Приложение (iOS, macOS и Windows) для просмотра семейного древа из файлов «Древа Жизни» (Genery Software).
 
 * **Rust-ядро** (`crates/at5`) — разбор `.at5` (SQLite-база «Древа Жизни 5»): персоны, семьи, события, даты, места, фотографии + раскладка дерева по поколениям.
 * **Приложение iOS + macOS** (`ios/`) — SwiftUI: графическое дерево (Canvas + жесты), список людей с поиском, карточка персоны (фото, даты, события, родственники), импорт папки с `.at5` и `.files`.
@@ -13,13 +13,17 @@ crates/at5/                # библиотека разбора .at5 + моде
   src/parse.rs             # парсер SQLite-схемы «Древа Жизни 5»
   src/model.rs             # модель данных (serde, camelCase JSON)
   src/layout.rs            # раскладка дерева (поколения × порядок)
+  src/edit.rs              # правка фото в .at5: документы, привязки, файлы
+  src/fixture.rs           # синтетическое древо для тестов
 crates/at5-cli/            # CLI: summary | dump | layout
 crates/ffi/                # C ABI: ft_load(path) -> JSON, ft_free, ft_version
+crates/windows-app/        # Windows-приложение (egui/eframe, бинарник FamilyTree.exe)
+  examples/make_fixture.rs # генератор тестового древа .at5 с картинками
 ios/FamilyTree/            # SwiftUI-приложение
 ios/project.yml            # проект XcodeGen
 scripts/build-rust-ios.sh  # сборка Rust под iOS + XCFramework (device + simulator)
 scripts/build-rust-mac.sh  # сборка Rust под macOS + XCFramework (arm64 + x86_64)
-.github/workflows/ci.yml   # cargo test, сборка XCFramework, xcodebuild (симулятор)
+.github/workflows/ci.yml   # cargo test, сборка XCFramework, xcodebuild (симулятор), Windows-сборка
 ```
 
 ## Как устроен .at5
@@ -67,6 +71,31 @@ open ios/build/DerivedDataMac/Build/Products/Debug/FamilyTreeMac.app
 
 macOS-версия использует тот же SwiftUI-код (`Platform.swift` прячет разницу UIImage/NSImage), данные импорта хранит в `~/Library/Application Support/FamilyTree/Import/`.
 
+### Windows
+
+Требуется Rust (MSVC toolchain на Windows; локально годится и `x86_64-pc-windows-gnu` + mingw-w64) — Xcode/Swift не нужны.
+
+```powershell
+cargo run -p family-tree-windows            # отладочный запуск
+cargo build --release -p family-tree-windows
+target\release\FamilyTree.exe              # готовый бинарник (один exe, без зависимостей)
+
+# тестовое древо для проверки (необязательно)
+cargo run -p family-tree-windows --example make_fixture -- C:\temp\ft-fixture
+set FTR_TREE_FOLDER=C:\temp\ft-fixture
+target\release\FamilyTree.exe
+```
+
+Данные Windows-версии: `%APPDATA%\FamilyTree\` — `config.json` (избранная персона, основные фото/версии, выбранные модели, API-ключ OpenRouter), `Import\` (копии импортированных древ), `logs\app.log` (ошибки и отладочные события). Открыть папку с древом можно напрямую через `FTR_TREE_FOLDER` (без копирования). В GitHub Actions Windows-сборка (job `windows-build`) кладёт `FamilyTree-windows-x64.zip` в артефакты.
+
+Что умеет Windows-версия (паритет с macOS):
+
+* вкладки «Дерево» (колесо — масштаб, перетаскивание — сдвиг, клик по карточке — персона; карточки с мини-фото, золотая рамка избранной, фиолетовая рамка — есть улучшенная версия) и «Люди» (поиск по имени/фамилии/году);
+* карточка персоны: шапка с фото, даты, места, профессия, контакты, доп. поля, семья (переход по родственникам), события с таймлайном и фото, заметка, галерея фото (клик — просмотр, правый клик — «Сделать основным» / «Заменить» / «Удалить», плитка «＋ Добавить»);
+* просмотрщик фото: зум колесом/перетаскиванием, ←/→ — соседние фото, Esc — закрыть, версии (оригинал + улучшенные) с выбором основной, «＋ Версия…» с диска, «✎ Заменить…», «🗑 Удалить» (в режиме улучшенной удаляется только версия), «💾 Сохранить…»;
+* настройки → OpenRouter: проверка ключа, загрузка списков моделей с фильтром, выбор текстовой и image-модели; кнопка «✦ Улучшить (ИИ)» в просмотрщике с редактируемым промптом (результат — новая версия `<имя>.enhanced-<ts>.<ext>` в `.files`);
+* правка фото идёт только в импортированную копию (`%APPDATA%\FamilyTree\Import\`), оригинальная папка не меняется.
+
 ## Настройки ИИ
 
 Кнопка ⚙︎ в тулбаре (и на стартовом экране) открывает модалку «Настройки»:
@@ -93,12 +122,15 @@ cargo run -p at5-cli -- layout  path/to/tree.at5
 
 9. **Основная версия фото**: в просмотрщике кнопка `checkmark.seal` («Сделать основной») назначает текущую версию (улучшение или оригинал) для всех предпросмотров — миниатюр галереи, аватаров и карточек дерева (выбор хранится в `UserDefaults` `photoMainVersion`, docId → имя файла). Просмотрщик открывается сразу на основной версии; при удалении выбранного улучшения основным снова становится оригинал.
 
-Отладочные переменные окружения (iOS: с префиксом `SIMCTL_CHILD_`, macOS: напрямую в `open --env`):
+Отладочные переменные окружения (iOS: с префиксом `SIMCTL_CHILD_`, macOS: напрямую в `open --env`, Windows: в окружении процесса):
 `FTR_OPEN_PERSON=<id>` — открыть карточку персоны сразу;
 `FTR_TAB=1` — открыть вкладку «Люди»;
 `FTR_TREE_FOLDER=/path/to/folder` — открыть папку с древом напрямую, без копирования;
 `FTR_FOCUS=<id>` — центрировать дерево на указанной персоне;
-`FTR_PHOTO=<docId>` — открыть карточку сразу с просмотром фото (вместе с `FTR_OPEN_PERSON`).
+`FTR_PHOTO=<docId>` — открыть карточку сразу с просмотром фото (вместе с `FTR_OPEN_PERSON`);
+`FTR_SETTINGS=1` — сразу открыть окно настроек (Windows);
+`FTR_PROMPT=1` — сразу открыть окно промпта ИИ-улучшения в просмотрщике (Windows);
+`FTR_LOG=1` — дублировать лог в stdout (Windows).
 
 ## API Rust-ядра
 

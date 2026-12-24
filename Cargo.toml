@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/at5", "crates/at5-cli", "crates/ffi"]
+members = ["crates/at5", "crates/at5-cli", "crates/ffi", "crates/windows-app"]
 
 [workspace.package]
 version = "0.1.0"
