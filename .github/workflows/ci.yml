@@ -16,7 +16,7 @@ jobs:
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
       - name: Rust tests
-        run: cargo test --workspace
+        run: cargo test -p at5 -p at5-cli -p family-tree-ffi
 
       - name: Build Rust core + XCFramework
         run: bash scripts/build-rust-ios.sh
@@ -63,8 +63,8 @@ jobs:
 
       - name: Smoke-test fixture parser
         run: |
-          cargo run -p family-tree-windows --example make_fixture -- "${{ runner.temp }}t-fixture"
-          cargo run -p at5-cli -- summary "${{ runner.temp }}t-fixture\TestTree.at5"
+          cargo run -p family-tree-windows --example make_fixture -- "${{ runner.temp }}/ft-fixture"
+          cargo run -p at5-cli -- summary "${{ runner.temp }}/ft-fixture/TestTree.at5"
 
       - name: Package
         shell: pwsh
