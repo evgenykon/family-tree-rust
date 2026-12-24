@@ -10,9 +10,9 @@ XCFRAMEWORK="$OUT_DIR/FamilyTreeFFI.xcframework"
 
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios >/dev/null 2>&1 || true
 
-cargo build --release --target aarch64-apple-ios
-cargo build --release --target aarch64-apple-ios-sim
-cargo build --release --target x86_64-apple-ios
+cargo build --release -p family-tree-ffi --target aarch64-apple-ios
+cargo build --release -p family-tree-ffi --target aarch64-apple-ios-sim
+cargo build --release -p family-tree-ffi --target x86_64-apple-ios
 
 mkdir -p "$OUT_DIR" "$ROOT/target/sim-universal"
 rm -rf "$XCFRAMEWORK"
