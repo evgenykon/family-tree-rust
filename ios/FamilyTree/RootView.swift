@@ -53,6 +53,7 @@ struct RootView: View {
 struct WelcomeView: View {
     @EnvironmentObject private var store: TreeStore
     @Binding var showImporter: Bool
+    @State private var showSettings = false
 
     var body: some View {
         ZStack {
@@ -88,6 +89,19 @@ struct WelcomeView: View {
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 28)
             }
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.title3)
+                        .padding(12)
+                }
+                .accessibilityLabel("Настройки")
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
     }
 }

@@ -6,6 +6,7 @@ struct TreeScreen: View {
     @State private var path: [Int64] = []
     @State private var scale: CGFloat = 0.6
     @State private var fitToken = 0
+    @State private var showSettings = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -42,11 +43,20 @@ struct TreeScreen: View {
                         Image(systemName: "folder.badge.plus")
                     }
                     .accessibilityLabel("Импорт")
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Настройки")
                 }
             }
             .navigationDestination(for: Int64.self) { id in
                 PersonDetailView(personId: id)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
     }
 }
@@ -123,6 +133,9 @@ struct TreeCanvas: View {
             .onChange(of: tree.layout.width) { _, _ in
                 applyFit(geo: geo)
             }
+            .onChange(of: store.favoritePersonId) { _, _ in
+                applyFit(geo: geo)
+            }
         }
     }
 
@@ -133,9 +146,10 @@ struct TreeCanvas: View {
         let fitted = availableHeight > 0 ? availableHeight / CGFloat(max(layout.height, 1)) : 0.6
         let newScale = min(max(fitted, 0.15), 1.0)
         scale = newScale
-        // Отладка: SIMCTL_CHILD_FTR_FOCUS=<id> — центрировать вид на конкретной персоне
+        // Отладка: SIMCTL_CHILD_FTR_FOCUS=<id> — центрировать вид на конкретной персоне.
+        // Приоритет: отладка → избранная персона → автофокус ядра (максимум потомков).
         let focusOverride = ProcessInfo.processInfo.environment["FTR_FOCUS"].flatMap { Int64($0) }
-        let targetId = focusOverride ?? layout.focus ?? layout.nodes.first?.id
+        let targetId = focusOverride ?? store.validFavoritePersonId ?? layout.focus ?? layout.nodes.first?.id
         if let id = targetId, let node = layout.nodes.first(where: { $0.id == id }) {
             let cx = (CGFloat(node.x) + CGFloat(layout.nodeWidth) / 2) * newScale
             let cy = (CGFloat(node.y) + CGFloat(layout.nodeHeight) / 2) * newScale
@@ -235,6 +249,17 @@ struct TreeCanvas: View {
             ctx.fill(box, with: .color(fill))
             ctx.stroke(box, with: .color(.white.opacity(0.22)), lineWidth: 1)
 
+            // Избранная персона: золотая рамка и звёздочка в углу карточки
+            if store.favoritePersonId == node.id {
+                ctx.stroke(box, with: .color(Color(red: 1.0, green: 0.84, blue: 0.25)), lineWidth: 3)
+                var star = ctx.resolve(Text("★").font(.system(size: 14, weight: .bold)))
+                star.shading = .color(Color(red: 1.0, green: 0.84, blue: 0.25))
+                ctx.draw(star, at: CGPoint(x: rect.maxX - 12, y: rect.minY + 12), anchor: .center)
+            } else if person.photos.contains(where: { store.hasEnhanced($0) }) {
+                // Есть улучшенная ИИ-версия фото: фиолетовая рамка
+                ctx.stroke(box, with: .color(Color(red: 0.65, green: 0.45, blue: 1.0)), lineWidth: 3)
+            }
+
             // Мини-фото (первое из привязанных к персоне) или инициалы
             let avatarRect = CGRect(
                 x: rect.minX + 9,
@@ -243,7 +268,7 @@ struct TreeCanvas: View {
                 height: avatarSide
             )
             let avatarPath = Path(roundedRect: avatarRect, cornerRadius: 9)
-            if let docId = person.photos.first, let img = store.cachedImage(for: docId), img.size.width > 0, img.size.height > 0 {
+            if let docId = store.mainPhotoDocId(for: person), let img = store.cachedImage(for: docId), img.size.width > 0, img.size.height > 0 {
                 let resolved = ctx.resolve(Image(platformImage: img))
                 let iw = img.size.width
                 let ih = img.size.height

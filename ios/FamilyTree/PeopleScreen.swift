@@ -4,6 +4,7 @@ struct PeopleScreen: View {
     @EnvironmentObject private var store: TreeStore
     @Binding var showImporter: Bool
     @State private var query = ""
+    @State private var showSettings = false
 
     private var people: [Person] {
         guard let tree = store.tree else { return [] }
@@ -39,7 +40,18 @@ struct PeopleScreen: View {
                     }
                     .accessibilityLabel("Импорт")
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Настройки")
+                }
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
     }
 }

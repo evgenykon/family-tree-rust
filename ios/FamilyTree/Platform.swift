@@ -33,15 +33,15 @@ extension View {
     /// Закрытие идёт через `onClose` (сброс привязки), а не через `@Environment(\.dismiss)`:
     /// в оверлее dismiss() — no-op, а Esc в NavigationStack уводил назад вместе с карточкой.
     @ViewBuilder
-    func photoViewer(item: Binding<Int64?>) -> some View {
+    func photoViewer(item: Binding<Int64?>, personId: Int64? = nil) -> some View {
         #if os(iOS)
         self.fullScreenCover(item: item) { id in
-            PhotoViewer(docId: id) { item.wrappedValue = nil }
+            PhotoViewer(docId: id, personId: personId) { item.wrappedValue = nil }
         }
         #else
         self.overlay {
             if let id = item.wrappedValue {
-                PhotoViewer(docId: id) { item.wrappedValue = nil }
+                PhotoViewer(docId: id, personId: personId) { item.wrappedValue = nil }
             }
         }
         #endif

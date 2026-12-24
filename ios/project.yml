@@ -26,6 +26,7 @@ targets:
     dependencies:
       - framework: build/FamilyTreeFFI.xcframework
         embed: false
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evgenykon.familytree
@@ -78,6 +79,7 @@ targets:
     dependencies:
       - framework: build/FamilyTreeFFI-macOS.xcframework
         embed: false
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.evgenykon.familytree.mac
